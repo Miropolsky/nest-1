@@ -1,0 +1,10 @@
+export const LOGIN_MAX_LENGTH = 50;
+export const EMAIL_MAX_LENGTH = 255;
+export const DESCRIPTION_MAX_LENGTH = 1000;
+export const PASSWORD_MIN_LENGTH = 8;
+export const AGE_MIN = 0;
+export const AGE_MAX = 100;
+export const PAGE_MIN = 1;
+export const PAGE_LIMIT_MAX = 100;
+export const USER_ID_MIN = 1;
+export const PG_INTEGER_MAX = 2_147_483_647;
