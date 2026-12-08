@@ -34,6 +34,7 @@ import { resolveRequestId, type RequestWithId } from './resolve-request-id.js';
           redact: [
             'req.headers.authorization',
             'req.headers.cookie',
+            'req.headers["x-internal-api-key"]',
             'req.body.password',
             'req.body.currentPassword',
             'req.body.newPassword',

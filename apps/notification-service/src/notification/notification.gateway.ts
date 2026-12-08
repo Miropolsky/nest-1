@@ -1,4 +1,9 @@
-import { isJwtError, TransferNotification, type JwtPayload } from '@app/common';
+import {
+  isJwtError,
+  runWithRequestId,
+  TransferNotification,
+  type JwtPayload,
+} from '@app/common';
 import { OnModuleDestroy } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -11,7 +16,9 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { ClsService } from 'nestjs-cls';
 import { PinoLogger } from 'nestjs-pino';
+import { randomUUID } from 'node:crypto';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { userRoom } from './helpers/user-room.js';
 import {
@@ -49,68 +56,78 @@ export class NotificationGateway
     private readonly jwtService: JwtService,
     private readonly logger: PinoLogger,
     private readonly metrics: MetricsService,
+    private readonly cls: ClsService,
   ) {
     this.logger.setContext(NotificationGateway.name);
   }
 
   afterInit(server: NotificationServer) {
     server.use(async (socket, next) => {
-      try {
-        const token = this.extractToken(socket);
-        if (!token) {
-          next(new Error(SOCKET_UNAUTHORIZED_MESSAGE));
-          return;
-        }
+      await runWithRequestId(this.cls, randomUUID(), async () => {
+        try {
+          const token = this.extractToken(socket);
+          if (!token) {
+            next(new Error(SOCKET_UNAUTHORIZED_MESSAGE));
+            return;
+          }
 
-        const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
-        if (payload.type !== 'access') {
-          next(new Error(SOCKET_UNAUTHORIZED_MESSAGE));
-          return;
-        }
+          const payload = await this.jwtService.verifyAsync<JwtPayload>(token);
+          if (payload.type !== 'access') {
+            next(new Error(SOCKET_UNAUTHORIZED_MESSAGE));
+            return;
+          }
 
-        socket.data.userId = String(payload.sub);
-        socket.data.connectedAt = new Date().toISOString();
-        next();
-      } catch (error) {
-        if (!isJwtError(error)) {
-          this.logger.warn(
-            { name: error instanceof Error ? error.name : 'UnknownError' },
-            'Unexpected auth error during handshake',
-          );
+          socket.data.userId = String(payload.sub);
+          socket.data.connectedAt = new Date().toISOString();
+          next();
+        } catch (error) {
+          if (!isJwtError(error)) {
+            this.logger.warn(
+              { name: error instanceof Error ? error.name : 'UnknownError' },
+              'Unexpected auth error during handshake',
+            );
+          }
+          next(new Error(SOCKET_UNAUTHORIZED_MESSAGE));
         }
-        next(new Error(SOCKET_UNAUTHORIZED_MESSAGE));
-      }
+      });
     });
   }
 
   async handleConnection(client: NotificationSocket) {
-    const userId = client.data.userId;
-    const room = userRoom(userId);
+    return runWithRequestId(this.cls, randomUUID(), async () => {
+      const userId = client.data.userId;
+      const room = userRoom(userId);
 
-    await client.join(room);
+      await client.join(room);
 
-    const payload: WelcomePayload = {
-      message: SOCKET_WELCOME_MESSAGE,
-      socketId: client.id,
-      userId,
-      connectedAt: client.data.connectedAt,
-    };
+      const payload: WelcomePayload = {
+        message: SOCKET_WELCOME_MESSAGE,
+        socketId: client.id,
+        userId,
+        connectedAt: client.data.connectedAt,
+      };
 
-    client.emit(NotificationEvent.Welcome, payload);
-    this.metrics.onWebsocketConnected();
-    client.data.countedInMetrics = true;
-    this.logger.info({ socketId: client.id, userId, room }, 'Client connected');
+      client.emit(NotificationEvent.Welcome, payload);
+      this.metrics.onWebsocketConnected();
+      client.data.countedInMetrics = true;
+      this.logger.info(
+        { socketId: client.id, userId, room },
+        'Client connected',
+      );
+    });
   }
 
   handleDisconnect(client: NotificationSocket) {
-    if (client.data.countedInMetrics) {
-      this.metrics.onWebsocketDisconnected();
-      client.data.countedInMetrics = false;
-    }
-    this.logger.info(
-      { socketId: client.id, userId: client.data.userId },
-      'Client disconnected',
-    );
+    runWithRequestId(this.cls, randomUUID(), () => {
+      if (client.data.countedInMetrics) {
+        this.metrics.onWebsocketDisconnected();
+        client.data.countedInMetrics = false;
+      }
+      this.logger.info(
+        { socketId: client.id, userId: client.data.userId },
+        'Client disconnected',
+      );
+    });
   }
 
   onModuleDestroy(): void {
@@ -149,7 +166,9 @@ export class NotificationGateway
     @MessageBody() body: EchoPayload,
     @ConnectedSocket() client: NotificationSocket,
   ): void {
-    client.emit(NotificationEvent.Echo, body);
+    runWithRequestId(this.cls, randomUUID(), () => {
+      client.emit(NotificationEvent.Echo, body);
+    });
   }
 
   private extractToken(socket: NotificationSocket): string | undefined {

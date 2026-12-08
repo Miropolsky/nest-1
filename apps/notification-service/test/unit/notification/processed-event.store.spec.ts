@@ -17,6 +17,13 @@ vi.mock('ioredis', () => {
       return 1;
     }
 
+    async get(key: string) {
+      if ((await this.exists(key)) !== 1) {
+        return null;
+      }
+      return redisState.store.get(key)?.value ?? null;
+    }
+
     async set(
       key: string,
       value: string,
@@ -52,15 +59,28 @@ vi.mock('ioredis', () => {
       return 1;
     }
 
+    async eval(_script: string, _numKeys: number, key: string, owner: string) {
+      const current = await this.get(key);
+      if (current !== owner) {
+        return 0;
+      }
+      return this.del(key);
+    }
+
     pipeline() {
       const ops: Array<() => Promise<unknown>> = [];
+      const self = this;
       return {
         set: (...args: Parameters<RedisMock['set']>) => {
-          ops.push(() => this.set(...args));
+          ops.push(() => self.set(...args));
           return this;
         },
         del: (key: string) => {
-          ops.push(() => this.del(key));
+          ops.push(() => self.del(key));
+          return this;
+        },
+        eval: (...args: Parameters<RedisMock['eval']>) => {
+          ops.push(() => self.eval(...args));
           return this;
         },
         exec: async () => {
@@ -103,23 +123,54 @@ describe('ProcessedEventStore (Redis)', () => {
 
   it('не даёт второму begin, пока держится lock', async () => {
     const store = await createStore();
-    expect(await store.tryBegin('e1')).toBe(true);
-    expect(await store.tryBegin('e1')).toBe(false);
+    expect(await store.tryBegin('e1')).toEqual(expect.any(String));
+    expect(await store.tryBegin('e1')).toBeNull();
   });
 
   it('после markDone повтор считается дублем', async () => {
     const store = await createStore();
-    expect(await store.tryBegin('e2')).toBe(true);
-    await store.markDone('e2');
+    const owner = await store.tryBegin('e2');
+    expect(owner).toEqual(expect.any(String));
+    await store.markDone('e2', owner!);
     expect(await store.isDone('e2')).toBe(true);
-    expect(await store.tryBegin('e2')).toBe(false);
+    expect(await store.tryBegin('e2')).toBeNull();
   });
 
   it('release снимает lock и позволяет начать снова', async () => {
     const store = await createStore();
-    expect(await store.tryBegin('e3')).toBe(true);
-    await store.release('e3');
-    expect(await store.tryBegin('e3')).toBe(true);
+    const owner = await store.tryBegin('e3');
+    expect(owner).toEqual(expect.any(String));
+    await store.release('e3', owner!);
+    expect(await store.tryBegin('e3')).toEqual(expect.any(String));
+  });
+
+  it('release чужого owner не снимает lock текущего владельца', async () => {
+    const store = await createStore();
+    const owner = await store.tryBegin('e5');
+    expect(owner).toEqual(expect.any(String));
+
+    await store.release('e5', 'not-the-owner');
+    expect(await store.tryBegin('e5')).toBeNull();
+
+    await store.release('e5', owner!);
+    expect(await store.tryBegin('e5')).toEqual(expect.any(String));
+  });
+
+  it('markDone чужого owner не снимает lock текущего владельца', async () => {
+    const store = await createStore();
+    const firstOwner = await store.tryBegin('e6');
+    expect(firstOwner).toEqual(expect.any(String));
+
+    const lockKey = 'notification:transfer:lock:e6';
+    redisState.store.delete(lockKey);
+
+    const secondOwner = await store.tryBegin('e6');
+    expect(secondOwner).toEqual(expect.any(String));
+
+    await store.markDone('e6', firstOwner!);
+    expect(await store.isDone('e6')).toBe(true);
+    expect(redisState.store.has(lockKey)).toBe(true);
+    expect(redisState.store.get(lockKey)?.value).toBe(secondOwner);
   });
 
   it('запоминает emit на пользователя для идемпотентной доставки', async () => {

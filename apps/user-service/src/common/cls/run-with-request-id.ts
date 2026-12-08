@@ -1,5 +1,8 @@
-import { CLS_ID, ClsService } from 'nestjs-cls';
+import { runWithRequestId } from '@app/common';
+import { ClsService } from 'nestjs-cls';
 import { randomUUID } from 'node:crypto';
+
+export { runWithRequestId };
 
 export function resolveRequestId(cls: ClsService, fallback?: string): string {
   if (fallback) {
@@ -12,19 +15,4 @@ export function resolveRequestId(cls: ClsService, fallback?: string): string {
     }
   }
   return randomUUID();
-}
-
-export function runWithRequestId<T>(
-  cls: ClsService,
-  requestId: string,
-  callback: () => T,
-): T {
-  if (cls.isActive() && cls.getId() === requestId) {
-    return callback();
-  }
-
-  return cls.run(() => {
-    cls.set(CLS_ID, requestId);
-    return callback();
-  });
 }

@@ -14,5 +14,6 @@ export * from './health/kafka-health.indicator.js';
 export * from './logger/app-cls.module.js';
 export * from './logger/app-logger.module.js';
 export * from './logger/resolve-request-id.js';
+export * from './logger/run-with-request-id.js';
 export * from './shutdown/shutdown-state.js';
 export * from './shutdown/shutdown-state.module.js';

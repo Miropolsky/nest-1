@@ -86,3 +86,7 @@ export function validateEnv(
   cachedEnv = parsed.data;
   return config;
 }
+
+export function resetEnvCache(): void {
+  cachedEnv = undefined;
+}

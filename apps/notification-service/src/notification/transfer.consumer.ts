@@ -1,4 +1,4 @@
-import { TRANSFER_TOPIC } from '@app/common';
+import { runWithRequestId, TRANSFER_TOPIC } from '@app/common';
 import { Controller } from '@nestjs/common';
 import {
   Ctx,
@@ -6,12 +6,15 @@ import {
   KafkaContext,
   Payload,
 } from '@nestjs/microservices';
+import { ClsService } from 'nestjs-cls';
+import { randomUUID } from 'node:crypto';
 import { TransferNotificationService } from './transfer-notification.service.js';
 
 @Controller()
 export class TransferConsumer {
   constructor(
     private readonly transferNotificationService: TransferNotificationService,
+    private readonly cls: ClsService,
   ) {}
 
   @EventPattern(TRANSFER_TOPIC)
@@ -19,15 +22,17 @@ export class TransferConsumer {
     @Payload() payload: unknown,
     @Ctx() rawContext: unknown,
   ) {
-    const context = rawContext as KafkaContext;
+    return runWithRequestId(this.cls, randomUUID(), async () => {
+      const context = rawContext as KafkaContext;
 
-    await this.transferNotificationService.handleIncoming(payload, {
-      topic: context.getTopic(),
-      partition: context.getPartition(),
-      offset: context.getMessage().offset,
+      await this.transferNotificationService.handleIncoming(payload, {
+        topic: context.getTopic(),
+        partition: context.getPartition(),
+        offset: context.getMessage().offset,
+      });
+
+      await this.commit(context);
     });
-
-    await this.commit(context);
   }
 
   private async commit(context: KafkaContext): Promise<void> {

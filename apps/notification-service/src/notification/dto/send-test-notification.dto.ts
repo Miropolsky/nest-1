@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsDecimal,
+  IsDefined,
   IsISO8601,
   IsNotEmpty,
   IsString,
@@ -36,6 +37,7 @@ export class SendTestNotificationDto {
   @IsNotEmpty()
   userId: string;
 
+  @IsDefined()
   @ValidateNested()
   @Type(() => TransferNotificationDto)
   payload: TransferNotificationDto;

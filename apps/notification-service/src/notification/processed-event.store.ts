@@ -1,10 +1,18 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
+import { randomUUID } from 'node:crypto';
 
 const DONE_PREFIX = 'notification:transfer:done:';
 const LOCK_PREFIX = 'notification:transfer:lock:';
 const EMITTED_PREFIX = 'notification:transfer:emitted:';
+
+const RELEASE_LOCK_LUA = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0
+`;
 
 @Injectable()
 export class ProcessedEventStore implements OnModuleDestroy {
@@ -26,33 +34,34 @@ export class ProcessedEventStore implements OnModuleDestroy {
     return (await this.redis.exists(this.doneKey(eventId))) === 1;
   }
 
-  async tryBegin(eventId: string): Promise<boolean> {
+  async tryBegin(eventId: string): Promise<string | null> {
     if (await this.isDone(eventId)) {
-      return false;
+      return null;
     }
 
+    const owner = randomUUID();
     const lockTtlSec = this.ttlSeconds('redis.processedEventLockMs');
     const acquired = await this.redis.set(
       this.lockKey(eventId),
-      '1',
+      owner,
       'EX',
       lockTtlSec,
       'NX',
     );
 
-    return acquired === 'OK';
+    return acquired === 'OK' ? owner : null;
   }
 
-  async markDone(eventId: string): Promise<void> {
+  async markDone(eventId: string, owner: string): Promise<void> {
     const doneTtlSec = this.ttlSeconds('redis.processedEventTtlMs');
     const pipeline = this.redis.pipeline();
     pipeline.set(this.doneKey(eventId), '1', 'EX', doneTtlSec);
-    pipeline.del(this.lockKey(eventId));
+    pipeline.eval(RELEASE_LOCK_LUA, 1, this.lockKey(eventId), owner);
     await pipeline.exec();
   }
 
-  async release(eventId: string): Promise<void> {
-    await this.redis.del(this.lockKey(eventId));
+  async release(eventId: string, owner: string): Promise<void> {
+    await this.redis.eval(RELEASE_LOCK_LUA, 1, this.lockKey(eventId), owner);
   }
 
   async wasEmitted(eventId: string, userId: string): Promise<boolean> {

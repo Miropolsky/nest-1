@@ -61,8 +61,8 @@ export class TransferNotificationService {
       return;
     }
 
-    const acquired = await this.processedEvents.tryBegin(eventId);
-    if (!acquired) {
+    const lockOwner = await this.processedEvents.tryBegin(eventId);
+    if (!lockOwner) {
       if (await this.processedEvents.isDone(eventId)) {
         return;
       }
@@ -82,9 +82,9 @@ export class TransferNotificationService {
       await this.emitOnce(payload.toUserId, payload);
       await this.emitOnce(payload.fromUserId, payload);
 
-      await this.processedEvents.markDone(eventId);
+      await this.processedEvents.markDone(eventId, lockOwner);
     } catch (error) {
-      await this.processedEvents.release(eventId);
+      await this.processedEvents.release(eventId, lockOwner);
       throw error;
     }
   }
