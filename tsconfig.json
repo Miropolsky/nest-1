@@ -17,7 +17,27 @@
     "incremental": true,
     "skipLibCheck": true,
     "strict": true,
+    "noImplicitAny": true,
     "strictPropertyInitialization": false,
-    "types": ["vitest/globals", "node", "multer"]
-  }
+    "types": ["vitest/globals", "node", "multer"],
+    "paths": {
+      "@app/common": ["./libs/common/src/index.ts"],
+      "@app/common/*": ["./libs/common/src/*"]
+    }
+  },
+  "files": [],
+  "references": [
+    {
+      "path": "./libs/common/tsconfig.lib.json"
+    },
+    {
+      "path": "./apps/user-service/tsconfig.app.json"
+    },
+    {
+      "path": "./apps/notification-service/tsconfig.app.json"
+    },
+    {
+      "path": "./tsconfig.spec.json"
+    }
+  ]
 }

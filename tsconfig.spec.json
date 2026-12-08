@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["vitest/globals", "node", "multer"]
+  },
+  "include": [
+    "apps/**/test/**/*.ts",
+    "libs/**/test/**/*.ts",
+    "libs/**/src/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

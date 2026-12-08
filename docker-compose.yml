@@ -1,8 +1,9 @@
 services:
   postgres:
     image: postgres:16
-    container_name: nest-1-postgres
+    container_name: user-service-postgres
     restart: unless-stopped
+    networks: [app_network]
     ports:
       - '5432:5432'
     environment:
@@ -14,8 +15,9 @@ services:
 
   minio:
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
-    container_name: nest-1-minio
+    container_name: user-service-minio
     restart: unless-stopped
+    networks: [app_network]
     command: server /data --console-address ":9001"
     ports:
       - '9000:9000'
@@ -28,6 +30,7 @@ services:
 
   minio-init:
     image: minio/mc
+    networks: [app_network]
     depends_on:
       - minio
     entrypoint: ['/bin/sh', '-c']
@@ -39,14 +42,65 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: nest-1-redis
+    container_name: user-service-redis
     restart: unless-stopped
+    networks: [app_network]
     ports:
       - '6379:6379'
     volumes:
       - redis_data:/data
 
+  mongo:
+    image: mongo:7
+    container_name: notification-mongo
+    restart: unless-stopped
+    networks: [app_network]
+    ports:
+      - '27017:27017'
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: nestuser
+      MONGO_INITDB_ROOT_PASSWORD: nestpass
+      MONGO_INITDB_DATABASE: notifications
+    volumes:
+      - mongo_data:/data/db
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: kafka
+    hostname: kafka
+    networks: [app_network]
+    ports:
+      - '9092:9092'
+      - '29092:29092'
+    environment:
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: EXTERNAL://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093
+      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      CLUSTER_ID: 'q1Sh-9_ISia_zwGINzRvyQ'
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on: [kafka]
+    networks: [app_network]
+    ports: ['8080:8080']
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+
+networks:
+  app_network: {}
+
 volumes:
   postgres_data:
   minio_data:
   redis_data:
+  mongo_data:

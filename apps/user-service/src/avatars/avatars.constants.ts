@@ -1,0 +1,3 @@
+export const MAX_ACTIVE_AVATARS = 5;
+export const MAX_AVATAR_SIZE_BYTES = 10 * 1024 * 1024;
+export const MAX_AVATAR_SIZE_MB = MAX_AVATAR_SIZE_BYTES / (1024 * 1024);
